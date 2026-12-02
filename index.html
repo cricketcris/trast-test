@@ -1304,11 +1304,11 @@ html[data-style=country] .pamb b{font-family:var(--display);color:hsl(var(--h) 8
     </div>
     <div class="panel" id="importBox" style="margin-top:14px" hidden>
       <span class="lab">Importar desde Fretline</span>
-      <p class="hint" style="margin-top:0">En Fretline exporta como texto y pégalo aquí completo, desde el título hasta la última línea de tablatura. También puedes subir el archivo .txt, o una tablatura de Guitar Pro en formato .gp5.</p>
+      <p class="hint" style="margin-top:0">En Fretline exporta como texto y pégalo aquí completo, desde el título hasta la última línea de tablatura. También puedes subir el archivo .txt, o una tablatura de Guitar Pro (.gp de Guitar Pro 7 y 8, .gpx de Guitar Pro 6 o .gp5).</p>
       <textarea id="importTxt" style="min-height:180px" aria-label="Texto de la canción" placeholder="Título&#10;90 BPM · Standard tuning (E A D G B E) · length 0:30&#10;&#10;[INTRO]&#10;e|-----…"></textarea>
       <div class="toolbar">
         <button class="btn primary" id="importParse">Analizar</button>
-        <label class="btn" for="importFile">Subir archivo (.txt o .gp5)</label><input type="file" id="importFile" accept=".txt,.gp5,.gp4,.gp3,.gp,.gpx,text/plain,application/octet-stream" hidden>
+        <label class="btn" for="importFile">Subir archivo (.txt, .gp o .gp5)</label><input type="file" id="importFile" accept=".txt,.gp5,.gp4,.gp3,.gp,.gpx,text/plain,application/octet-stream" hidden>
         <button class="btn ghost" id="importClose">Cancelar</button>
       </div>
       <div id="importPreview"></div>
@@ -1607,7 +1607,7 @@ const Ear=(()=>{
 /* EAR-END */
 </script>
 <script>
-const BUILD="2026-11-24 14:01 · 6da91c3";
+const BUILD="2026-12-02 20:44 · c3c337b";
 (()=>{
 'use strict';
 const NOTE=['C','C#','D','Eb','E','F','F#','G','G#','A','Bb','B'];
@@ -3131,8 +3131,7 @@ $('#importFile').addEventListener('change',e=>{ const f=e.target.files[0]; if(!f
 /* Guitar Pro: elegir pista y si seguir las repeticiones, luego la misma vista previa */
 function gpImport(buf,name){
   const box=$('#importPreview'); box.innerHTML='';
-  if(/\.(gpx|gp)$/i.test(name)){ box.append(h('p',{class:'err',text:'Los archivos .gp/.gpx de Guitar Pro 6, 7 y 8 aún no los leo. En Guitar Pro o TuxGuitar usa Archivo → Exportar → GP5.'})); return }
-  let gp; try{ gp=readGP5(buf) }catch(err){ box.append(h('p',{class:'err',text:err.message||'No pude leer el archivo.'})); return }
+  let gp; try{ gp=readGPAny(buf,name) }catch(err){ box.append(h('p',{class:'err',text:err.message||'No pude leer el archivo.'})); return }
   const tr=gpTracks(gp), ok=tr.filter(x=>x.ok&&x.notes>0);
   if(!ok.length){ box.append(h('p',{class:'err',text:'El archivo no tiene una pista de guitarra de 6 cuerdas con notas.'})); return }
   const repOk=gpRepeatsOk(gp.headers), hasRep=gp.headers.some(x=>x.close>1);
@@ -4497,7 +4496,7 @@ function readGP5(buf){
   const iss=()=>{ const c=i32(); return c>0?dec.decode(bytes(c)):'' };
   const version=bss(30), mv=/v(\d)\.(\d)(\d)/.exec(version);
   if(!mv) throw new Error('No reconozco este archivo como Guitar Pro.');
-  if(mv[1]!=='5') throw new Error(`Es un archivo de Guitar Pro ${mv[1]}. Por ahora leo solo .gp5: ábrelo en Guitar Pro o TuxGuitar y guárdalo como GP5.`);
+  if(mv[1]!=='5') throw new Error(`Es un archivo de Guitar Pro ${mv[1]}. Leo .gp5, .gpx (Guitar Pro 6) y .gp (Guitar Pro 7 y 8): ábrelo en Guitar Pro o TuxGuitar y guárdalo en uno de esos formatos.`);
   const v500=mv[2]==='0'&&mv[3]==='0';
   const song={version,title:ibss(),subtitle:ibss(),artist:ibss(),album:ibss()};
   ibss(); ibss(); ibss(); ibss(); ibss();                       // letra, música, copyright, transcripción, instrucciones
@@ -4596,9 +4595,9 @@ function gpToSong(gp,ti,{repeats=true,fileName=''}={}){
   const groups=[]; let tick=0; const mStarts=[];
   order.forEach(mi=>{ mStarts.push(tick); const m=t.measures[mi];
     const at=new Map();
-    m.voices.forEach(v=>v.forEach(b=>{ if(b.status!==1||!b.notes.length) return; const k=tick+b.start; const g=at.get(k)||{tick:k,notes:{},dead:[],chord:null,stroke:''};
+    m.voices.forEach(v=>v.forEach(b=>{ if(b.status!==1||!b.notes.length) return; const k=tick+b.start; const g=at.get(k)||{tick:k,notes:{},dead:[],chord:null,stroke:'',lyric:''};
       b.notes.forEach(n=>{ const s=6-n.str; if(n.type===2) return; if(n.type===3){ g.dead.push(s); return } if(!g.notes[s]) g.notes[s]=n });
-      if(b.chord) g.chord=b.chord; if(b.stroke) g.stroke=b.stroke; at.set(k,g) }));
+      if(b.chord) g.chord=b.chord; if(b.stroke) g.stroke=b.stroke; if(b.lyric&&!g.lyric) g.lyric=b.lyric; at.set(k,g) }));
     [...at.values()].sort((a,b)=>a.tick-b.tick).forEach(g=>groups.push(g));
     tick+=H[mi].len });
   // columnas por tiempo: la grilla más gruesa que respeta todos los ataques
@@ -4608,7 +4607,7 @@ function gpToSong(gp,ti,{repeats=true,fileName=''}={}){
   // secciones: marcadores del archivo o bloques de compases
   const per=order.length>48?8:4, secs=[]; let cur=null;
   order.forEach((mi,k)=>{ const mk=H[mi].marker;
-    if(!cur||mk||(!H.some(h=>h.marker)&&k%per===0)){ cur={name:mk||'',from:mi+1,to:mi+1,startTick:mStarts[k],cols:0,events:[]}; secs.push(cur) }
+    if(!cur||mk||(!H.some(h=>h.marker)&&k%per===0)){ cur={name:mk||'',from:mi+1,to:mi+1,startTick:mStarts[k],cols:0,events:[],lyrics:[]}; secs.push(cur) }
     cur.to=mi+1; cur.cols+=Math.round(H[mi].len/tpc) });
   const seen={}; secs.forEach(s=>{ let n=s.name||(s.from===s.to?`Compás ${s.from}`:`Compases ${s.from}–${s.to}`); n=n.toUpperCase(); seen[n]=(seen[n]||0)+1; s.name=seen[n]>1?`${n} (${seen[n]})`:n });
   const secOf=tk=>{ let r=secs[0]; for(const s of secs) if(s.startTick<=tk+1e-6) r=s; return r };
@@ -4616,6 +4615,7 @@ function gpToSong(gp,ti,{repeats=true,fileName=''}={}){
   const nextOn=(gi,s)=>{ for(let j=gi+1;j<groups.length&&j<gi+12;j++) if(groups[j].notes[s]) return groups[j].notes[s]; return null };
   let ties=0, harm=0;
   groups.forEach((g,gi)=>{ const sec=secOf(g.tick), col=Math.round((g.tick-sec.startTick)/tpc);
+    if(g.lyric) sec.lyrics.push({col,w:g.lyric});
     const ss=Object.keys(g.notes).map(Number).filter(s=>s>=0&&s<6);
     if(ss.length>=2){ const fr=[-1,-1,-1,-1,-1,-1]; ss.forEach(s=>fr[s]=g.notes[s].fret); const ev={col,type:'chord',frets:fr,tech:''}; if(g.chord) ev.label=g.chord; if(g.stroke) ev.dir=g.stroke; sec.events.push(ev) }
     else if(ss.length===1){ const s=ss[0], n=g.notes[s], nx=nextOn(gi,s); let tech='';
@@ -4627,17 +4627,153 @@ function gpToSong(gp,ti,{repeats=true,fileName=''}={}){
     else if(g.dead.length){ const ev={col,type:'chuck',strings:[...new Set(g.dead)].sort()}; if(g.stroke) ev.dir=g.stroke; sec.events.push(ev) } });
   if(harm) warnings.push(`${harm} armónicos: se juzgan como la nota del traste y pueden costar.`);
   void ties;
-  const base=(fileName||'').replace(/\.gp5$/i,'').replace(/_/g,' ').trim(), parts=base.split(' - ').map(x=>x.trim()).filter(Boolean);
+  const base=(fileName||'').replace(/\.(gp5|gp4|gp3|gpx|gp)$/i,'').replace(/_/g,' ').trim(), parts=base.split(' - ').map(x=>x.trim()).filter(Boolean);
   const title=(gp.title||'').trim()||parts[parts.length-1]||'Canción de Guitar Pro';
   const std=[40,45,50,55,59,64], nonstd=tune.some((m,i)=>m!==std[i]);
   if(t.capo) warnings.push(`Cejilla en el traste ${t.capo}: los números son relativos a la cejilla.`);
   const repInfo=order.length!==H.length?`${H.length} compases escritos, ${order.length} tocados con las repeticiones`:'';
   const s={id:'s'+uid(),title,bpm:Math.round(bpm),cpb,cat:'cancion',media:{},created:Date.now(),src:'gp5',
     artist:(gp.artist||'').trim()||(parts.length>1?parts[parts.length-2]:''),gpTrack:t.name,
-    raw:{dyadNotes:true,title,bpm:Math.round(bpm),tuning:nonstd?tuneName(tune):'E A D G B E',sections:secs.map(x=>({name:x.name,cols:Math.max(1,x.cols),events:x.events})),warnings}};
+    raw:{dyadNotes:true,title,bpm:Math.round(bpm),tuning:nonstd?tuneName(tune):'E A D G B E',sections:secs.map(x=>Object.assign({name:x.name,cols:Math.max(1,x.cols),events:x.events},x.lyrics.length?{lyrics:x.lyrics}:{})),warnings}};
+  if(gp.fmt&&gp.fmt!=='gp5') s.gpFmt=gp.fmt;
   if(nonstd) s.tune=tune; if(t.capo) s.capo=t.capo; if(repInfo) s.repInfo=repInfo;
   return s }
 const tuneName=tu=>tu.map(m=>NOTE[m%12]).join(' ');
+
+/* ---------- importar Guitar Pro 6, 7 y 8 (.gpx y .gp) ----------
+   · .gp (GP7/8): un ZIP con Content/score.gpif (XML). · .gpx (GP6): contenedor propio «BCFZ» (comprimido) o «BCFS».
+   Todo sin librerías ni APIs del navegador (inflate y XML propios), para que funcione igual en Safari viejo y en las
+   pruebas en Node. readGPIF() deja la canción en la misma forma que readGP5(), así gpToSong() la convierte igual. */
+/* GPIF-START */
+// DEFLATE crudo (RFC 1951), al estilo de puff.c
+function gpInflate(src){
+  let out=new Uint8Array(Math.max(4096,src.length*6)), op=0, ip=0, bb=0, bn=0;
+  const grow=n=>{ if(op+n<=out.length) return; let m=out.length*2; while(m<op+n) m*=2; const o=new Uint8Array(m); o.set(out.subarray(0,op)); out=o };
+  const bits=n=>{ while(bn<n){ if(ip>=src.length) throw new Error('El archivo comprimido se corta (¿está dañado?).'); bb|=src[ip++]<<bn; bn+=8 } const v=bb&((1<<n)-1); bb>>>=n; bn-=n; return v };
+  const build=lens=>{ const cnt=new Uint16Array(16), sym=new Uint16Array(lens.length); for(const l of lens) cnt[l]++; cnt[0]=0;
+    const offs=new Uint16Array(16); for(let i=1;i<16;i++) offs[i]=offs[i-1]+cnt[i-1]; for(let i=0;i<lens.length;i++) if(lens[i]) sym[offs[lens[i]]++]=i; return {cnt,sym} };
+  const dec=hf=>{ let code=0,first=0,idx=0; for(let len=1;len<16;len++){ code|=bits(1); const c=hf.cnt[len]; if(code-c<first) return hf.sym[idx+(code-first)]; idx+=c; first+=c; first<<=1; code<<=1 } throw new Error('Datos comprimidos inválidos.') };
+  const LB=[3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258], LE=[0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0];
+  const DB=[1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577], DE=[0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13];
+  let fixL=null, fixD=null, last=0;
+  while(!last){ last=bits(1); const type=bits(2);
+    if(type===0){ bb=0; bn=0; if(ip+4>src.length) throw new Error('Datos comprimidos inválidos.'); const len=src[ip]|src[ip+1]<<8; ip+=4; grow(len); out.set(src.subarray(ip,ip+len),op); op+=len; ip+=len; continue }
+    let L,D;
+    if(type===1){ if(!fixL){ const l=[]; for(let i=0;i<288;i++) l.push(i<144?8:i<256?9:i<280?7:8); fixL=build(l); fixD=build(Array(30).fill(5)) } L=fixL; D=fixD }
+    else if(type===2){ const nl=bits(5)+257, nd=bits(5)+1, nc=bits(4)+4, ORD=[16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15], cl=Array(19).fill(0);
+      for(let i=0;i<nc;i++) cl[ORD[i]]=bits(3); const CH=build(cl), lens=[];
+      while(lens.length<nl+nd){ const sy=dec(CH); if(sy<16) lens.push(sy); else if(sy===16){ const p=lens[lens.length-1]; for(let r=3+bits(2);r>0;r--) lens.push(p) } else if(sy===17){ for(let r=3+bits(3);r>0;r--) lens.push(0) } else { for(let r=11+bits(7);r>0;r--) lens.push(0) } }
+      L=build(lens.slice(0,nl)); D=build(lens.slice(nl,nl+nd)) }
+    else throw new Error('Datos comprimidos inválidos.');
+    for(;;){ const sy=dec(L); if(sy<256){ grow(1); out[op++]=sy; continue } if(sy===256) break;
+      const k=sy-257, len=LB[k]+bits(LE[k]), dk=dec(D), dist=DB[dk]+bits(DE[dk]); if(dist>op) throw new Error('Datos comprimidos inválidos.');
+      grow(len); for(let j=0;j<len;j++){ out[op]=out[op-dist]; op++ } } }
+  return out.subarray(0,op) }
+// archivos de un ZIP (directorio central): {nombre: Uint8Array}
+function gpUnzip(u8){ const dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength), files={}; let e=-1;
+  for(let i=u8.length-22;i>=Math.max(0,u8.length-65557);i--) if(dv.getUint32(i,true)===0x06054b50){ e=i; break }
+  if(e<0) throw new Error('El archivo .gp está dañado (no encuentro su índice).');
+  let p=dv.getUint32(e+16,true); const n=dv.getUint16(e+10,true), dec=new TextDecoder();
+  for(let k=0;k<n;k++){ if(dv.getUint32(p,true)!==0x02014b50) break;
+    const meth=dv.getUint16(p+10,true), csz=dv.getUint32(p+20,true), nl=dv.getUint16(p+28,true), xl=dv.getUint16(p+30,true), cl=dv.getUint16(p+32,true), lo=dv.getUint32(p+42,true);
+    const name=dec.decode(u8.subarray(p+46,p+46+nl)); p+=46+nl+xl+cl;
+    const d0=lo+30+dv.getUint16(lo+26,true)+dv.getUint16(lo+28,true), raw=u8.subarray(d0,d0+csz);
+    files[name]=meth===0?raw:meth===8?{z:raw}:null }
+  return files }
+const gpZipGet=(files,name)=>{ const f=files[name]; return !f?null:f.z?gpInflate(f.z):f };
+// contenedor de Guitar Pro 6 (.gpx): BCFZ = BCFS comprimido con un LZ77 por bits
+function gpxFiles(u8){ const hd=String.fromCharCode(...u8.subarray(0,4)); let data;
+  if(hd==='BCFS') data=u8.subarray(4);
+  else if(hd==='BCFZ'){ const exp=u8[4]|u8[5]<<8|u8[6]<<16|u8[7]<<24, out=new Uint8Array(exp); let o=0, ip=8, cur=0, pos=8;
+    const bit=()=>{ if(pos>=8){ if(ip>=u8.length) throw new Error('El archivo .gpx se corta (¿está dañado?).'); cur=u8[ip++]; pos=0 } return (cur>>(7-pos++))&1 };
+    const bitsHi=n=>{ let v=0; for(let i=n-1;i>=0;i--) v|=bit()<<i; return v }, bitsLo=n=>{ let v=0; for(let i=0;i<n;i++) v|=bit()<<i; return v };
+    while(o<exp){ if(bit()){ const w=bitsHi(4), off=bitsLo(w), size=bitsLo(w), sp=o-off, n=Math.min(off,size,exp-o); if(sp<0) throw new Error('El archivo .gpx está dañado.'); for(let j=0;j<n;j++) out[o++]=out[sp+j] }
+      else { for(let n=bitsLo(2);n>0&&o<exp;n--) out[o++]=bitsHi(8) } }
+    data=out.subarray(4) }  // salta «BCFS»
+  else throw new Error('No reconozco este archivo .gpx.');
+  const dv=new DataView(data.buffer,data.byteOffset,data.byteLength), int=i=>i+4<=data.length?dv.getInt32(i,true):0, S=0x1000, files={};
+  let off=S;
+  while(off+3<data.length){ if(int(off)===2){ let name=''; for(let i=off+4;i<off+4+127&&data[i];i++) name+=String.fromCharCode(data[i]);
+      const size=int(off+0x8c), dp=off+0x94, parts=[]; let k=0, sec; while((sec=int(dp+4*k++))!==0&&k<100000){ off=sec*S; parts.push(data.subarray(off,off+S)) }
+      const f=new Uint8Array(parts.reduce((a,x)=>a+x.length,0)); let q=0; parts.forEach(x=>{ f.set(x,q); q+=x.length }); files[name]=f.subarray(0,Math.min(size,f.length)) }
+    off+=S }
+  return files }
+// XML mínimo → árbol {n,a,c,t}
+function gpXml(s){ const root={n:'#',a:{},c:[],t:''}, st=[root]; let i=0;
+  const ent=x=>x.replace(/&(lt|gt|amp|quot|apos|#\d+|#x[0-9a-f]+);/gi,(m,e)=>e==='lt'?'<':e==='gt'?'>':e==='amp'?'&':e==='quot'?'"':e==='apos'?"'":String.fromCodePoint(e[1]==='x'||e[1]==='X'?parseInt(e.slice(2),16):+e.slice(1)));
+  while(i<s.length){ const lt=s.indexOf('<',i); const top=st[st.length-1]; if(lt<0) break;
+    if(lt>i){ const tx=s.slice(i,lt); if(tx.trim()) top.t+=ent(tx) }
+    if(s.startsWith('<![CDATA[',lt)){ const e=s.indexOf(']]>',lt); top.t+=s.slice(lt+9,e<0?s.length:e); i=e<0?s.length:e+3; continue }
+    if(s.startsWith('<!--',lt)){ const e=s.indexOf('-->',lt); i=e<0?s.length:e+3; continue }
+    const gt=s.indexOf('>',lt); if(gt<0) break; const body=s.slice(lt+1,gt); i=gt+1;
+    if(body[0]==='?'||body[0]==='!') continue;
+    if(body[0]==='/'){ if(st.length>1) st.pop(); continue }
+    const self=body.endsWith('/'), b=self?body.slice(0,-1):body, el={n:/^[^\s/>]+/.exec(b)[0],a:{},c:[],t:''};
+    b.replace(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g,(_,k,v1,v2)=>{ el.a[k]=ent(v1!=null?v1:v2) });
+    top.c.push(el); if(!self) st.push(el) }
+  return root }
+function readGPIF(xml){
+  const ch=(e,n)=>e&&e.c.find(x=>x.n===n), chs=(e,n)=>e?e.c.filter(x=>x.n===n):[], tx=e=>e?e.t.trim():'';
+  const path=(e,...ns)=>{ for(const n of ns) e=ch(e,n); return e }, ids=e=>tx(e).split(/\s+/).filter(Boolean).map(Number);
+  const prop=(e,name)=>chs(ch(e,'Properties'),'Property').find(p=>p.a.name===name);
+  const G=ch(gpXml(xml),'GPIF'); if(!G) throw new Error('No reconozco el contenido de este archivo de Guitar Pro.');
+  const byId=(list,item)=>{ const m=new Map(); chs(ch(G,list),item).forEach(e=>m.set(+e.a.id,e)); return m };
+  const BARS=byId('Bars','Bar'), VOICES=byId('Voices','Voice'), BEATS=byId('Beats','Beat'), NOTES=byId('Notes','Note'), RH=byId('Rhythms','Rhythm');
+  const song={version:'GPIF '+tx(ch(G,'GPVersion')),title:tx(path(G,'Score','Title')),subtitle:tx(path(G,'Score','SubTitle')),artist:tx(path(G,'Score','Artist')),album:tx(path(G,'Score','Album'))};
+  // tempo: «120 2» = 120 por negra (1 corchea, 3 negra con punto, 4 blanca, 5 blanca con punto)
+  const tempos=chs(path(G,'MasterTrack','Automations'),'Automation').filter(a=>tx(ch(a,'Type'))==='Tempo').map(a=>{ const [v,r]=tx(ch(a,'Value')).split(/\s+/).map(Number);
+    return {bar:+tx(ch(a,'Bar'))||0,bpm:v*({1:.5,2:1,3:1.5,4:2,5:3}[r]||1)} }).sort((a,b)=>a.bar-b.bar);
+  song.tempo=tempos.length?tempos[0].bpm:120;
+  // pistas (en el orden de MasterTrack) y en qué pentagrama empieza cada una
+  const TR=byId('Tracks','Track'), order=ids(path(G,'MasterTrack','Tracks')); if(!order.length) order.push(...TR.keys());
+  const tracks=[]; let staff=0;
+  for(const id of order){ const T=TR.get(id); if(!T) continue; const staves=chs(ch(T,'Staves'),'Staff'), S0=staves[0]||T;
+    const tun=prop(S0,'Tuning')||prop(T,'Tuning'), pitches=ids(ch(tun,'Pitches')), capo=+tx(ch(prop(S0,'CapoFret')||prop(T,'CapoFret'),'Fret'))||0;
+    const itype=tx(path(T,'InstrumentSet','Type'));
+    tracks.push({name:tx(ch(T,'Name'))||tx(path(T,'InstrumentSet','Name')),percussion:!pitches.length||/drum|percuss/i.test(itype),strings:pitches.slice().reverse(),capo,staff,measures:[],
+      chords:new Map(chs(path(prop(S0,'DiagramCollection')||prop(T,'DiagramCollection')||{c:[]},'Items'),'Item').map(it=>[+it.a.id,it.a.name||''])) });
+    staff+=Math.max(1,staves.length) }
+  // compases
+  const DUR={Whole:3840,Half:1920,Quarter:960,Eighth:480,'16th':240,'32nd':120,'64th':60,'128th':30,'256th':15};
+  const rhythm=id=>{ const r=RH.get(id); if(!r) return 960; let d=DUR[tx(ch(r,'NoteValue'))]||960; const dot=ch(r,'AugmentationDot'), n=dot?+(dot.a.count||1):0; let add=d/2, tot=d; for(let k=0;k<n;k++){ tot+=add; add/=2 }
+    const tp=ch(r,'PrimaryTuplet'); if(tp&&+tp.a.num&&+tp.a.den) tot=tot*(+tp.a.den)/(+tp.a.num); return tot };
+  const headers=[]; let lyr=0;
+  chs(ch(G,'MasterBars'),'MasterBar').forEach((M,mi)=>{
+    const [num,den]=(tx(ch(M,'Time'))||'4/4').split('/').map(Number), rep=ch(M,'Repeat'), sec=ch(M,'Section'), alt=ids(ch(M,'AlternateEndings'));
+    const h={num:num||4,den:den||4,open:!!rep&&rep.a.start==='true',close:rep&&rep.a.end==='true'?Math.max(2,+rep.a.count||2):0,alt:alt.reduce((a,n)=>a|(1<<(n-1)),0),
+      marker:sec?(tx(ch(sec,'Text'))||tx(ch(sec,'Letter'))||null):null};
+    h.len=h.num*3840/h.den; headers.push(h);
+    const bars=ids(ch(M,'Bars'));
+    tracks.forEach(t=>{ const B=BARS.get(bars[t.staff]), m={voices:[]};
+      ids(ch(B,'Voices')).filter(v=>v>=0).forEach(vid=>{ const V=VOICES.get(vid), beats=[]; let st0=0;
+        ids(ch(V,'Beats')).forEach(bid=>{ const X=BEATS.get(bid); if(!X) return;
+          if(ch(X,'GraceNotes')) return;                                  // las notas de adorno no ocupan tiempo
+          const b={start:st0,status:1,notes:[]}, dur=rhythm(+(ch(X,'Rhythm')||{a:{}}).a.ref);
+          ids(ch(X,'Notes')).forEach(nid=>{ const N=NOTES.get(nid); if(!N) return; const sIdx=+tx(ch(prop(N,'String'),'String')), fret=+tx(ch(prop(N,'Fret'),'Fret'));
+            if(!Number.isFinite(sIdx)||!Number.isFinite(fret)) return;
+            const n={str:t.strings.length-sIdx,type:1,fret}, tie=ch(N,'Tie');
+            if(tie&&tie.a.destination==='true') n.type=2; else if(prop(N,'Muted')) n.type=3;
+            const sl=prop(N,'Slide'); if(sl){ const f=+tx(ch(sl,'Flags')); n.slide=f&3?'to':f&4?'down':f&8?'up':f&16?'up':f&32?'down':'' }
+            if(prop(N,'Bended')) n.bend=true; if(prop(N,'HopoOrigin')) n.hammer=true; if(prop(N,'HarmonicType')||prop(N,'HarmonicFret')) n.harm=1; if(prop(N,'PalmMuted')) n.pm=true;
+            b.notes.push(n) });
+          const cid=ch(X,'Chord'); if(cid&&tx(cid)!=='') { const nm=t.chords.get(+tx(cid)); if(nm) b.chord=nm }
+          const br=prop(X,'Brush'); if(br){ const d=tx(ch(br,'Direction')); b.stroke=/down/i.test(d)?'d':/up/i.test(d)?'u':'' }
+          const ly=ch(ch(X,'Lyrics'),'Line'); if(ly&&tx(ly)){ b.lyric=tx(ly); lyr++ }
+          b.dur=dur; st0+=dur; beats.push(b) });
+        m.voices.push(beats) });
+      const tp=tempos.find(x=>x.bar===mi&&mi>0); if(tp&&m.voices[0]&&m.voices[0][0]) m.voices[0][0].tempo=tp.bpm;
+      t.measures.push(m) }) });
+  let ms=0; headers.forEach(h=>{ h.start=ms; ms+=h.len });
+  song.headers=headers; song.tracks=tracks; song.lyrics=lyr; return song }
+// cualquier archivo de Guitar Pro → la estructura de readGP5
+function readGPAny(buf,name=''){ const u8=new Uint8Array(buf);
+  if(u8[0]===0x50&&u8[1]===0x4b){ const f=gpUnzip(u8), k=Object.keys(f).find(x=>/(^|\/)score\.gpif$/i.test(x)); if(!k) throw new Error('Este .gp no trae la partitura (Content/score.gpif).');
+    const g=readGPIF(new TextDecoder().decode(gpZipGet(f,k))); g.fmt='gp7'; return g }
+  const hd=String.fromCharCode(...u8.subarray(0,4));
+  if(hd==='BCFZ'||hd==='BCFS'){ const f=gpxFiles(u8), k=Object.keys(f).find(x=>/score\.gpif$/i.test(x)); if(!k) throw new Error('Este .gpx no trae la partitura (score.gpif).');
+    const g=readGPIF(new TextDecoder().decode(f[k])); g.fmt='gp6'; return g }
+  const g=readGP5(buf); g.fmt='gp5'; void name; return g }
+/* GPIF-END */
 
 /* ---------- nube: sincronizar con un archivo en un repo privado de GitHub ----------
    Cada dispositivo guarda su propia conexión (repo + token) en "trastero.cloud", que nunca viaja en respaldos.
@@ -5276,7 +5412,7 @@ document.addEventListener('keydown',e=>{ if(!PL.running||!DBG.on||PL.edit||e.tar
   if(e.key==='d'||e.key==='D') diagPanelToggle() });
 if(DBG.on) window.__TR={get PL(){ return PL },get LAB(){ return LAB },get ENV(){ return ENV },TUNE,TUNE_DEF,DBG,DIAG,TAP,get Mic(){ return Mic },Ear,diagReport,tuneLoad,perfStats,
   // para tools/juez (la app en Node): arrancar canciones sin tocar la pantalla
-  sim:{rawToText,parseFretline,startPlayer,stopPlayer,finishPlayer,skipHold,allSongs,songFromText,readGP5,gpToSong,gpTracks,gpRepeatsOk,playCfg,buildSong,toggleWait,songTime,lagT,MARG,get Mic(){ return Mic },get prefs(){ return prefs },get st(){ return st }}};
+  sim:{rawToText,parseFretline,startPlayer,stopPlayer,finishPlayer,skipHold,allSongs,songFromText,readGP5,readGPAny,readGPIF,gpInflate,gpUnzip,gpxFiles,gpToSong,gpTracks,gpRepeatsOk,playCfg,buildSong,toggleWait,songTime,lagT,MARG,get Mic(){ return Mic },get prefs(){ return prefs },get st(){ return st }}};
 diagButtons();
 
 /* ---------- laboratorio de calibración (#laboratorio), manos libres ----------
