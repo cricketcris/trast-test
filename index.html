@@ -1607,7 +1607,7 @@ const Ear=(()=>{
 /* EAR-END */
 </script>
 <script>
-const BUILD="2026-12-02 20:44 · c3c337b";
+const BUILD="2026-12-04 00:19 · 09e7ac9";
 (()=>{
 'use strict';
 const NOTE=['C','C#','D','Eb','E','F','F#','G','G#','A','Bb','B'];
@@ -3184,6 +3184,10 @@ function showDraft(s,extra){
   let impFolder=folders[0]||'Sin carpeta'; const fsel=folderSelect(impFolder,v=>{ impFolder=v; },'importFolder');
   box.append(h('div',{class:'impprev'},
     h('div',{class:'row'},h('div',{style:'flex:1;min-width:180px'},h('label',{class:'lab',for:'importName',text:'Nombre'}),name),h('div',{},h('label',{class:'lab',for:'importCat',text:'Tipo'}),cat),h('div',{},h('label',{class:'lab',for:'importFolder',text:'Carpeta'}),fsel)),
+    (()=>{ const set=v=>{ v=Math.round(Math.max(20,Math.min(400,v))); if(!v||v===s.bpm) return; s.bpm=v; showDraft(s,extra) }, inp=h('input',{type:'number',id:'importBpm',min:20,max:400,value:s.bpm,style:'width:5.5em',onchange:e=>set(+e.target.value)});
+      return h('div',{class:'row',style:'align-items:center;gap:8px;flex-wrap:wrap'},h('label',{class:'lab',for:'importBpm',style:'margin:0',text:'Tempo (BPM)'}),inp,
+        h('button',{class:'btn sm ghost',type:'button',onclick:()=>set(s.bpm/2)},'½×'),h('button',{class:'btn sm ghost',type:'button',onclick:()=>set(s.bpm*2)},'2×'),
+        h('span',{class:'hint',style:'margin:0',text:'Si las notas quedan muy separadas o muy juntas, cámbialo aquí.'})) })(),
     h('p',{class:'hint',text:`${s.bpm} BPM · ${tl.sections.length} secciones · ${tl.notes.length} notas · ${tl.strums.length} rasgueos${tl.lyrics.length?` · letra (${tl.lyrics.length} palabras)`:''} · dura ${fmtClock(tl.len*1000)} (cada columna = 1/${s.cpb} de tiempo)`}),
     s.src==='gp5'?h('p',{class:'hint',text:[s.artist?'De '+s.artist:'',s.gpTrack?'pista '+s.gpTrack:'',s.tune?'afinación '+s.raw.tuning:'afinación estándar',s.capo?'cejilla '+s.capo:'',s.repInfo||''].filter(Boolean).join(' · ')}):null,
     h('div',{class:'secline'},tl.sections.map(x=>h('i',{text:x.name}))),
